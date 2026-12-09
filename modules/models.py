@@ -31,6 +31,7 @@ def load_model(model_name, loader=None):
         'ExLlamav3_HF': ExLlamav3_HF_loader,
         'ExLlamav3': ExLlamav3_loader,
         'TensorRT-LLM': TensorRT_LLM_loader,
+        'vLLM-MLX': vllm_mlx_server_loader,
     }
 
     metadata = get_model_metadata(model_name)
@@ -48,7 +49,7 @@ def load_model(model_name, loader=None):
         sampler_hijack.hijack_samplers()
 
     shared.args.loader = loader
-    if loader != 'llama.cpp' and shared.args.ctx_size == 0:
+    if loader not in ('llama.cpp', 'vLLM-MLX') and shared.args.ctx_size == 0:
         shared.args.ctx_size = 8192
 
     output = load_func_map[loader](model_name)
@@ -64,14 +65,14 @@ def load_model(model_name, loader=None):
         return None, None
 
     shared.settings.update({k: v for k, v in metadata.items() if k in shared.settings})
-    if loader.lower().startswith('exllama') or loader.lower().startswith('tensorrt') or loader == 'llama.cpp':
+    if loader.lower().startswith('exllama') or loader.lower().startswith('tensorrt') or loader in ('llama.cpp', 'vLLM-MLX'):
         if shared.args.ctx_size > 0:
             shared.settings['truncation_length'] = shared.args.ctx_size
-        elif loader == 'llama.cpp' and hasattr(model, 'n_ctx') and model.n_ctx:
+        elif hasattr(model, 'n_ctx') and model.n_ctx:
             shared.settings['truncation_length'] = model.n_ctx
 
     shared.is_multimodal = False
-    if loader.lower() in ('exllamav3', 'llama.cpp') and hasattr(model, 'is_multimodal'):
+    if loader.lower() in ('exllamav3', 'llama.cpp', 'vllm-mlx') and hasattr(model, 'is_multimodal'):
         shared.is_multimodal = model.is_multimodal()
 
     logger.info(f"Loaded \"{model_name}\" in {(time.time()-t0):.2f} seconds.")
@@ -131,6 +132,21 @@ def TensorRT_LLM_loader(model_name):
     return model, model.tokenizer
 
 
+def vllm_mlx_server_loader(model_name):
+    from modules.vllm_mlx_server import VLLMMLXServer
+    from modules.utils import resolve_model_path
+
+    path = resolve_model_path(model_name)
+    model_path = path if path.exists() else model_name
+
+    try:
+        model = VLLMMLXServer(model_path)
+        return model, model
+    except Exception as e:
+        logger.error(f"Error loading the model with vllm-mlx: {str(e)}")
+        return None, None
+
+
 def unload_model(keep_model_name=False):
     if shared.model is None:
         return
@@ -140,14 +156,14 @@ def unload_model(keep_model_name=False):
 
     if model_class_name in ['Exllamav3Model', 'Exllamav3HF', 'TensorRTLLMModel']:
         shared.model.unload()
-    elif model_class_name == 'LlamaServer':
+    elif model_class_name in ('LlamaServer', 'VLLMMLXServer'):
         shared.model.stop()
 
     shared.model = shared.tokenizer = None
     shared.lora_names = []
     shared.model_dirty_from_training = False
 
-    if not is_llamacpp:
+    if not is_llamacpp and model_class_name != 'VLLMMLXServer':
         from modules.torch_utils import clear_torch_cache
         clear_torch_cache()
 

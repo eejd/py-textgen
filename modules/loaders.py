@@ -75,7 +75,40 @@ loaders_and_params = OrderedDict({
     'TensorRT-LLM': [
         'ctx_size',
         'tensorrt_llm_info',
-    ]
+    ],
+    'vLLM-MLX': [
+        'ctx_size',
+        'parallel',
+        'cache_type',
+        'extra_flags',
+        # Tier A: KV cache
+        'vllm_kv_cache_accordion',
+        'vllm_prefix_cache',
+        'vllm_prefix_cache_size',
+        'vllm_use_paged_cache',
+        'vllm_paged_cache_block_size',
+        'vllm_gpu_memory_utilization',
+        'vllm_ssd_cache_dir',
+        'vllm_ssd_cache_max_gb',
+        'vllm_kv_cache_group_size',
+        'vllm_kv_cache_min_quantize_tokens',
+        # Tier B: Speculative / predictive decoding
+        'vllm_spec_accordion',
+        'vllm_spec_type',
+        'vllm_mtp_draft_tokens',
+        'vllm_mtp_optimistic',
+        'vllm_specprefill_draft_model',
+        'vllm_specprefill_keep_pct',
+        # Tier C: Multimodal / vision
+        'vllm_mllm_accordion',
+        'vllm_mllm',
+        # Tier D: Model serving / lifecycle
+        'vllm_serving_accordion',
+        'vllm_served_model_name',
+        'vllm_lazy_load',
+        'vllm_auto_unload_idle',
+        'vllm_models_config',
+    ],
 })
 
 
@@ -252,7 +285,21 @@ loaders_samplers = {
         'add_bos_token',
         'skip_special_tokens',
         'seed',
-    }
+    },
+    'vLLM-MLX': {
+        # vllm-mlx /v1/completions supports these sampling params;
+        # advanced llama.cpp-only samplers (DRY, XTC, mirostat, grammar, seed)
+        # are not available via the OpenAI completions endpoint.
+        'temperature',
+        'top_p',
+        'top_k',
+        'min_p',
+        'presence_penalty',
+        'repetition_penalty',
+        'auto_max_new_tokens',
+        'add_bos_token',
+        'skip_special_tokens',
+    },
 }
 
 
@@ -344,6 +391,26 @@ def list_model_elements():
         'spec_ngram_size_m',
         'spec_ngram_min_hits',
         'mmproj',
+        # vLLM-MLX Phase 2 value-bearing widgets
+        'vllm_prefix_cache',
+        'vllm_prefix_cache_size',
+        'vllm_use_paged_cache',
+        'vllm_paged_cache_block_size',
+        'vllm_gpu_memory_utilization',
+        'vllm_ssd_cache_dir',
+        'vllm_ssd_cache_max_gb',
+        'vllm_kv_cache_group_size',
+        'vllm_kv_cache_min_quantize_tokens',
+        'vllm_spec_type',
+        'vllm_mtp_draft_tokens',
+        'vllm_mtp_optimistic',
+        'vllm_specprefill_draft_model',
+        'vllm_specprefill_keep_pct',
+        'vllm_mllm',
+        'vllm_served_model_name',
+        'vllm_lazy_load',
+        'vllm_auto_unload_idle',
+        'vllm_models_config',
     ]
 
     from modules import shared

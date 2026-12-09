@@ -195,6 +195,10 @@ def infer_loader(model_name, model_settings, hf_quant_method=None):
         loader = 'ExLlamav3'
     elif re.match(r'.*exl3', model_name.lower()):
         loader = 'ExLlamav3'
+    elif re.search(r'(^|[-_/])mlx([-_/]|$)', model_name.lower()):
+        # mlx-community repos and locally downloaded MLX models typically have
+        # "mlx" as a path component or name prefix/suffix.
+        loader = 'vLLM-MLX'
     else:
         loader = 'Transformers'
 

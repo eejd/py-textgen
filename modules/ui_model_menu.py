@@ -26,6 +26,18 @@ NGRAM_SIZE_TYPES = ('ngram-mod', 'ngram-simple', 'ngram-map-k', 'ngram-map-k4v')
 NGRAM_MAP_TYPES = ('ngram-simple', 'ngram-map-k', 'ngram-map-k4v')
 SPEC_TYPE_OUTPUTS = ('spec_ngram_size_n', 'spec_ngram_size_m', 'spec_ngram_min_hits', 'draft_model_header', 'model_draft', 'model_draft_refresh', 'gpu_layers_draft', 'device_draft')
 
+# vLLM-MLX speculative decoding widget groups
+VLLM_SPEC_MTP_OUTPUTS = ('vllm_mtp_draft_tokens', 'vllm_mtp_optimistic')
+VLLM_SPEC_PREFILL_OUTPUTS = ('vllm_specprefill_draft_model', 'vllm_specprefill_keep_pct')
+VLLM_SPEC_OUTPUTS = VLLM_SPEC_MTP_OUTPUTS + VLLM_SPEC_PREFILL_OUTPUTS
+
+
+def vllm_spec_visibility_updates(vllm_spec_type):
+    is_mtp = vllm_spec_type == 'mtp'
+    is_prefill = vllm_spec_type == 'specprefill'
+    return [gr.update(visible=is_mtp), gr.update(visible=is_mtp),
+            gr.update(visible=is_prefill), gr.update(visible=is_prefill)]
+
 
 def spec_type_visibility_updates(spec_type):
     is_ngram_size = spec_type in NGRAM_SIZE_TYPES
@@ -114,6 +126,39 @@ def create_ui():
 
                                 shared.gradio['gpu_layers_draft'] = gr.Slider(label="gpu-layers-draft", minimum=0, maximum=256, value=shared.args.gpu_layers_draft, info='Number of layers to offload to the GPU for the draft model.', visible=shared.args.spec_type in ('none', 'draft-mtp'))
                                 shared.gradio['device_draft'] = gr.Textbox(label="device-draft", value=shared.args.device_draft, info='Comma-separated list of devices to use for offloading the draft model. Example: CUDA0,CUDA1', visible=shared.args.spec_type in ('none', 'draft-mtp'))
+
+                            # vLLM-MLX: KV cache optimizations
+                            with gr.Accordion("vLLM KV cache", open=False) as shared.gradio['vllm_kv_cache_accordion']:
+                                shared.gradio['vllm_prefix_cache'] = gr.Checkbox(label="prefix-cache", value=getattr(shared.args, 'vllm_prefix_cache', True), info='Enable prefix caching (default: on). Reduces TTFT on repeated prefixes/conversations.')
+                                shared.gradio['vllm_prefix_cache_size'] = gr.Number(label="prefix-cache-size (tokens)", precision=0, step=1024, value=getattr(shared.args, 'vllm_prefix_cache_size', 0), info='Prefix cache size in tokens. 0 = server default.')
+                                shared.gradio['vllm_use_paged_cache'] = gr.Checkbox(label="use-paged-cache", value=getattr(shared.args, 'vllm_use_paged_cache', False), info='Enable paged KV cache (experimental). Increases throughput for batched requests.')
+                                shared.gradio['vllm_paged_cache_block_size'] = gr.Number(label="paged-cache-block-size", precision=0, step=64, value=getattr(shared.args, 'vllm_paged_cache_block_size', 64), info='Block size for paged KV cache.', visible=getattr(shared.args, 'vllm_use_paged_cache', False))
+                                shared.gradio['vllm_gpu_memory_utilization'] = gr.Slider(label="gpu-memory-utilization", minimum=0.1, maximum=1.0, step=0.05, value=getattr(shared.args, 'vllm_gpu_memory_utilization', 0.9), info='Fraction of GPU memory to use for the KV cache. Default: 0.9.')
+                                shared.gradio['vllm_ssd_cache_dir'] = gr.Textbox(label="ssd-cache-dir", value=getattr(shared.args, 'vllm_ssd_cache_dir', '') or '', info='Path to SSD offload directory for tiered KV caching. Leave empty to disable.')
+                                shared.gradio['vllm_ssd_cache_max_gb'] = gr.Number(label="ssd-cache-max-gb", precision=1, step=10, value=getattr(shared.args, 'vllm_ssd_cache_max_gb', 0), info='Maximum SSD cache size in GB. 0 = unlimited.')
+                                shared.gradio['vllm_kv_cache_group_size'] = gr.Number(label="kv-cache-quantization-group-size", precision=0, step=32, value=getattr(shared.args, 'vllm_kv_cache_group_size', 0), info='KV cache quantization group size (requires q8_0 or q4_0 cache-type). 0 = server default.')
+                                shared.gradio['vllm_kv_cache_min_quantize_tokens'] = gr.Number(label="kv-cache-min-quantize-tokens", precision=0, step=1, value=getattr(shared.args, 'vllm_kv_cache_min_quantize_tokens', 0), info='Minimum tokens before KV cache quantization activates (requires q8_0 or q4_0). 0 = server default.')
+
+                            # vLLM-MLX: Speculative / predictive decoding
+                            with gr.Accordion("vLLM speculative decoding", open=False) as shared.gradio['vllm_spec_accordion']:
+                                shared.gradio['vllm_spec_type'] = gr.Dropdown(label="vllm-spec-type", choices=['none', 'mtp', 'specprefill'], value=getattr(shared.args, 'vllm_spec_type', 'none'), info='mtp: Multi-Token Prediction (requires MTP-capable model). specprefill: sparse prefill via a small draft model.')
+                                shared.gradio['vllm_mtp_draft_tokens'] = gr.Number(label="mtp-num-draft-tokens", precision=0, step=1, value=getattr(shared.args, 'vllm_mtp_draft_tokens', 1), info='Tokens to draft per MTP step.', visible=getattr(shared.args, 'vllm_spec_type', 'none') == 'mtp')
+                                shared.gradio['vllm_mtp_optimistic'] = gr.Checkbox(label="mtp-optimistic", value=getattr(shared.args, 'vllm_mtp_optimistic', False), info='Accept MTP draft tokens without verification (faster, slightly lower quality).', visible=getattr(shared.args, 'vllm_spec_type', 'none') == 'mtp')
+                                with gr.Row():
+                                    shared.gradio['vllm_specprefill_draft_model'] = gr.Dropdown(label="specprefill-draft-model", choices=['None'] + utils.get_available_models(), value=lambda: getattr(shared.args, 'vllm_specprefill_draft_model', None) or 'None', elem_classes='slim-dropdown', info='Smaller draft model of the same family for sparse prefill.', interactive=not mu, visible=getattr(shared.args, 'vllm_spec_type', 'none') == 'specprefill')
+                                    ui.create_refresh_button(shared.gradio['vllm_specprefill_draft_model'], lambda: None, lambda: {'choices': ['None'] + utils.get_available_models()}, 'refresh-button', interactive=not mu, visible=getattr(shared.args, 'vllm_spec_type', 'none') == 'specprefill')
+                                shared.gradio['vllm_specprefill_keep_pct'] = gr.Slider(label="specprefill-keep-pct", minimum=0.1, maximum=0.9, step=0.05, value=getattr(shared.args, 'vllm_specprefill_keep_pct', 0.5), info='Fraction of prefill tokens to keep. 0.5 = 50% sparse. Lower = faster prefill.', visible=getattr(shared.args, 'vllm_spec_type', 'none') == 'specprefill')
+
+                            # vLLM-MLX: Multimodal / vision (VLM models)
+                            with gr.Accordion("vLLM multimodal (vision)", open=False) as shared.gradio['vllm_mllm_accordion']:
+                                shared.gradio['vllm_mllm'] = gr.Checkbox(label="mllm (force vision mode)", value=getattr(shared.args, 'vllm_mllm', False), info='Force multimodal mode for VLM models (mlx_vlm-based). When enabled and images are attached, switches to /v1/chat/completions with image_url content parts. No mmproj file needed — MLX VLMs are self-contained.')
+
+                            # vLLM-MLX: Model serving / lifecycle
+                            with gr.Accordion("vLLM model serving", open=False) as shared.gradio['vllm_serving_accordion']:
+                                shared.gradio['vllm_served_model_name'] = gr.Textbox(label="served-model-name", value=getattr(shared.args, 'vllm_served_model_name', '') or '', info='Override the model name exposed in /v1/models. Useful for tool-compatibility or multi-model configs.')
+                                shared.gradio['vllm_lazy_load'] = gr.Checkbox(label="lazy-load-model", value=getattr(shared.args, 'vllm_lazy_load', False), info='Defer loading model weights until the first request (reduces startup time).')
+                                shared.gradio['vllm_auto_unload_idle'] = gr.Number(label="auto-unload-idle-seconds", precision=0, step=60, value=getattr(shared.args, 'vllm_auto_unload_idle', 0), info='Server-side: unload weights after N seconds of inactivity; reloads on next request. 0 = disabled. Complements py-textgen\'s own --idle-timeout.')
+                                shared.gradio['vllm_models_config'] = gr.Textbox(label="models-config (YAML path)", value=getattr(shared.args, 'vllm_models_config', '') or '', info='Path to a multi-model YAML registry (--models-config). The adapter addresses whichever model /v1/models returns first.')
 
                     gr.Markdown("## Other options")
                     with gr.Accordion("See more options", open=False):
@@ -223,6 +268,22 @@ def create_event_handlers():
         spec_type_visibility_updates,
         gradio('spec_type'),
         gradio(*SPEC_TYPE_OUTPUTS),
+        show_progress=False
+    )
+
+    # vLLM-MLX: speculative decoding type toggles mtp vs specprefill sub-widgets
+    shared.gradio['vllm_spec_type'].change(
+        vllm_spec_visibility_updates,
+        gradio('vllm_spec_type'),
+        gradio(*VLLM_SPEC_OUTPUTS),
+        show_progress=False
+    )
+
+    # vLLM-MLX: paged cache toggle shows/hides block-size widget
+    shared.gradio['vllm_use_paged_cache'].change(
+        lambda v: gr.update(visible=v),
+        gradio('vllm_use_paged_cache'),
+        gradio('vllm_paged_cache_block_size'),
         show_progress=False
     )
 

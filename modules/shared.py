@@ -113,6 +113,33 @@ group.add_argument('--fit-target', type=str, default='512', help='Target VRAM ma
 group.add_argument('--extra-flags', type=str, default=None, help='Extra flags to pass to llama-server. Example: "--jinja --rpc 192.168.1.100:50052"')
 group.add_argument('--ik', action='store_true', help='Use ik_llama.cpp instead of upstream llama.cpp. Requires the ik_llama_cpp_binaries package to be installed.')
 
+# vLLM-MLX
+group = parser.add_argument_group('vLLM-MLX')
+group.add_argument('--vllm-mlx-path', type=str, default=None, help='Path to the vllm-mlx launcher (default: vllm-mlx-3.14 on PATH, then vllm-mlx). Set this if the MacPorts launcher has a different Python version suffix or lives in a non-standard location.')
+# Tier A: KV cache
+group.add_argument('--vllm-prefix-cache', action=argparse.BooleanOptionalAction, default=True, help='Enable prefix caching (default: on). Pass --no-vllm-prefix-cache to disable.')
+group.add_argument('--vllm-prefix-cache-size', type=int, default=0, help='Prefix cache size in tokens. 0 = server default.')
+group.add_argument('--vllm-use-paged-cache', action='store_true', help='Enable paged KV cache (experimental).')
+group.add_argument('--vllm-paged-cache-block-size', type=int, default=64, help='Block size for paged KV cache. Default: 64.')
+group.add_argument('--vllm-gpu-memory-utilization', type=float, default=0.9, help='Fraction of GPU memory to use for KV cache. Default: 0.9.')
+group.add_argument('--vllm-ssd-cache-dir', type=str, default=None, help='Path to SSD offload directory for tiered KV caching.')
+group.add_argument('--vllm-ssd-cache-max-gb', type=float, default=0.0, help='Maximum SSD cache size in GB. 0 = unlimited.')
+group.add_argument('--vllm-kv-cache-group-size', type=int, default=0, help='KV cache quantization group size. Only applies when cache-type is q8_0 or q4_0. 0 = server default.')
+group.add_argument('--vllm-kv-cache-min-quantize-tokens', type=int, default=0, help='Minimum number of tokens before KV cache quantization activates. 0 = server default.')
+# Tier B: Speculative / predictive decoding
+group.add_argument('--vllm-spec-type', type=str, default='none', choices=['none', 'mtp', 'specprefill'], help='vLLM-MLX speculative decoding type: none, mtp (Multi-Token Prediction), specprefill.')
+group.add_argument('--vllm-mtp-draft-tokens', type=int, default=1, help='Number of tokens to draft per MTP step. Default: 1.')
+group.add_argument('--vllm-mtp-optimistic', action='store_true', help='Enable optimistic MTP (accept drafts without full verification).')
+group.add_argument('--vllm-specprefill-draft-model', type=str, default=None, help='Draft model for SpecPrefill sparse prefill.')
+group.add_argument('--vllm-specprefill-keep-pct', type=float, default=0.5, help='Fraction of prefill tokens to keep in SpecPrefill. Default: 0.5.')
+# Tier C: Multimodal / vision
+group.add_argument('--vllm-mllm', action='store_true', help='Force multimodal (MLLM/VLM) mode for vision models. Switches image requests to /v1/chat/completions.')
+# Tier D: Model serving / lifecycle
+group.add_argument('--vllm-served-model-name', type=str, default=None, help='Override the model name exposed in /v1/models.')
+group.add_argument('--vllm-lazy-load', action='store_true', help='Defer model weight loading until the first request.')
+group.add_argument('--vllm-auto-unload-idle', type=int, default=0, help='Unload model weights after N seconds of inactivity. 0 = disabled.')
+group.add_argument('--vllm-models-config', type=str, default=None, help='Path to a YAML multi-model registry file (--models-config).')
+
 # Transformers/Accelerate
 group = parser.add_argument_group('Transformers/Accelerate')
 group.add_argument('--cpu', action='store_true', help='Use the CPU to generate text. Warning: Training on CPU is extremely slow.')
@@ -444,6 +471,8 @@ def fix_loader_name(name):
         return 'ExLlamav3'
     elif name in ['tensorrt', 'tensorrtllm', 'tensorrt_llm', 'tensorrt-llm', 'tensort', 'tensortllm']:
         return 'TensorRT-LLM'
+    elif name in ['vllm-mlx', 'vllm_mlx', 'vllmmlx', 'vllm mlx']:
+        return 'vLLM-MLX'
 
 
 def is_chat():
